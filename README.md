@@ -2,7 +2,7 @@
 
 **See how an update is checked, installed, interrupted, and investigated.**
 
-A reproducible lab around MCUboot: 35 scenario definitions, two execution backends, and evidence you can inspect. Six direct simulator cases inject signed corpus bytes into modeled flash; the remaining simulator proxies use upstream fixtures.
+A reproducible lab for engineers reviewing secure-boot and update behavior around MCUboot: 35 scenario definitions, two execution backends, and evidence you can inspect. Six direct simulator cases inject signed corpus bytes into modeled flash; the remaining simulator proxies use upstream fixtures.
 
 <picture>
   <source media="(max-width: 640px) and (prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="assets/animations/header-light-mobile.png">
@@ -19,9 +19,26 @@ A visual guide to the lab. Coverage labels describe the repository, not the resu
 
 <sub>Still image: [dark](assets/animations/header-dark.png) · [light](assets/animations/header-light.png)</sub>
 
-[Start running](#02--run-the-lab) · [Visual walkthrough](WALKTHROUGH.md) · [Scenario matrix](docs/TEST_MATRIX.md) · [Documentation map](docs/README.md) · [Animation gallery](preview.html)
+[Quick start](#quick-start) · [Captured sample result](docs/examples/sample-direct-run-report.md) · [Visual walkthrough](WALKTHROUGH.md) · [Scenario matrix](docs/TEST_MATRIX.md) · [Limitations](docs/LIMITATIONS.md) · [Documentation map](docs/README.md) · [Animation gallery](preview.html)
 
 <sub>Apache-2.0 · Python 3.10+ · MCUboot simulator + imgtool · Dark/light visuals with reduced-motion PNGs. Open `preview.html` locally to switch theme or pause all animations.</sub>
+
+## Quick start
+
+From a clean checkout, initialize the pinned MCUboot source, apply the recorded BootLab patch, install the package and `imgtool`, then run one direct image case:
+
+```bash
+git submodule update --init --recursive
+./scripts/apply-mcuboot-patches.sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+python -m pip install ./vendor/mcuboot/scripts
+bootlab build-corpus
+bootlab run-scenario scenarios/D01_direct_authenticated_upgrade.yaml
+```
+
+The command records a run-scoped result for a modeled authenticated upgrade. For a captured, reviewable result with input hashes, see the [sample direct-simulator report](docs/examples/sample-direct-run-report.md). The full matrix, evidence export, and Docker workflow are in [reproducibility](docs/REPRODUCIBILITY.md).
 
 ## `01 / understand the update`
 

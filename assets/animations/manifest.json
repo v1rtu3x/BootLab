@@ -11,8 +11,8 @@
       "height": 530,
       "frames": 200,
       "duration_ms": 10000,
-      "gif_bytes": 75038,
-      "poster_bytes": 113167
+      "gif_bytes": 74975,
+      "poster_bytes": 113136
     },
     {
       "scene": "header",
@@ -24,8 +24,8 @@
       "height": 530,
       "frames": 200,
       "duration_ms": 10000,
-      "gif_bytes": 76723,
-      "poster_bytes": 114040
+      "gif_bytes": 77355,
+      "poster_bytes": 114016
     },
     {
       "scene": "header",
@@ -37,8 +37,8 @@
       "height": 690,
       "frames": 200,
       "duration_ms": 10000,
-      "gif_bytes": 53762,
-      "poster_bytes": 83085
+      "gif_bytes": 53799,
+      "poster_bytes": 83054
     },
     {
       "scene": "header",
@@ -50,8 +50,8 @@
       "height": 690,
       "frames": 200,
       "duration_ms": 10000,
-      "gif_bytes": 57521,
-      "poster_bytes": 83685
+      "gif_bytes": 57491,
+      "poster_bytes": 83648
     },
     {
       "scene": "lifecycle",

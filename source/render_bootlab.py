@@ -322,7 +322,7 @@ class Renderer:
             self.text(im, 42, 158, "Test the update. Read the evidence.", 17, "blue")
             self.text(im, 42, 195, "MCUboot simulator + imgtool", 15, "secondary")
             self.text(im, 42, 226, "Authenticity / recovery / provenance", 14, "muted")
-            self.panel(im, 20, 299, 520, 284, "02 / 33 SCENARIO DEFINITIONS")
+            self.panel(im, 20, 299, 520, 284, "02 / 35 SCENARIO DEFINITIONS")
             for i, (prefix, label, count) in enumerate(groups):
                 y = 331 + i * 39
                 self.text(im, 40, y, prefix, 14, "accent" if i == active else "muted", True)
@@ -340,7 +340,7 @@ class Renderer:
         self.text(im, 50, 216, "Read the evidence.", 25, "blue")
         self.text(im, 50, 258, "MCUboot simulator + imgtool", 16, "secondary")
         self.text(im, 50, 290, "Repeatable cases. Inspectable records.", 14, "muted")
-        self.panel(im, 512, 74, 423, 269, "02 / 33 SCENARIO DEFINITIONS")
+        self.panel(im, 512, 74, 423, 269, "02 / 35 SCENARIO DEFINITIONS")
         for i, (prefix, label, count) in enumerate(groups):
             y = 112 + i * 38
             self.text(im, 530, y, prefix, 13, "accent" if i == active else "muted", True)
