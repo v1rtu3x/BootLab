@@ -1,0 +1,38 @@
+# BootLab HIL Day 01 baseline regression archive
+# host: Linux 7.0.13+parrot7-amd64 #1 SMP PREEMPT_DYNAMIC Parrot 7.0.13-1parrot1 (2026-07-12) x86_64 GNU/Linux
+# date: Tue, 08 Dec 2026 12:45:01 +0200
+# bootlab: v0.1.0-2-gea08e85 (ea08e85365991eebc8c5c8a48654d67581e96937)
+# pinned tools: ruff 0.11.2, pytest 9.1.1
+
+===== ruff check =====
+All checks passed!
+ruff exit=0
+
+===== bootlab validate-scenarios =====
+Validated 35 scenario definitions across 8 profile files
+Definitions by category: authenticity=8, baseline=7, fault=9, integrity=5, trial=2, validation=2, version=2
+validate exit=0
+
+===== bootlab build-corpus =====
+Generated 29 images -> /home/v1rtu3x/Desktop/E01/BootLab/artifacts/corpus
+Key types: ecdsa-p256, ed25519, rsa-2048, rsa-3072
+Manifest written to /home/v1rtu3x/Desktop/E01/BootLab/artifacts/corpus/manifest.json
+corpus exit=0
+
+===== pytest =====
+........................................................................ [ 94%]
+....                                                                     [100%]
+76 passed in 7.80s
+pytest exit=0
+
+===== bootlab run-matrix =====
+# first attempt FAILED with infra ERROR on all 24 simulator cases:
+# rustup toolchain '1.97.1-x86_64-unknown-linux-gnu' had a missing manifest
+# (interrupted install; 'rustc -vV' exit 1). Reinstalled toolchain 1.97.1;
+# retry below is the archived result.
+# run id: 20261208T104629.710231Z-238c76d1
+# evidence: evidence/runs/20261208T104629.710231Z-238c76d1/report.md
+Passed: 35  Failed: 0  Skipped: 0
+Expected skips: 0  Unapproved skips: 0
+run-matrix exit=0
+run-matrix exit=0

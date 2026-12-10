@@ -1,0 +1,34 @@
+# HIL local board configuration template.
+#
+# Copy to config/hil.local.yaml and fill in for your bench. The local copy is
+# git-ignored: it holds probe serials and identifies the physical board, and
+# must not be committed (see docs/hil/BOARD_INVENTORY.md redaction policy).
+#
+# Every write-capable HIL script must check the discovered probe serial
+# against `probe_allowlist` before programming anything.
+
+# Serial ports the harness may open (e.g. "/dev/ttyACM0").
+serial_ports:
+  - "/dev/ttyACM0"
+
+# Probe serials permitted for writes. Discovery against a probe whose serial
+# is not listed must stop with an error, never program.
+probe_allowlist:
+  - "REPLACE-WITH-STLINK-SERIAL"
+
+# Board identity recorded into run evidence (public alias, not a secret).
+board_alias: "nucleo-h755zi-q-bench-1"
+
+# Operation timeouts, seconds. Tune from measured baseline; record the
+# values used in each run's evidence (docs/hil/OBSERVATION_CONTRACT.md).
+timeouts:
+  probe_connect: 10
+  flash_erase: 60
+  flash_write: 120
+  uart_boot_banner: 15
+
+# Paths to generated development key material (created by
+# scripts/hil/init-dev-keys.sh; the keys/hil/ directory is git-ignored).
+keys:
+  signing_dir: "keys/hil/signing"
+  evidence_dir: "keys/hil/evidence"

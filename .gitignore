@@ -38,3 +38,8 @@ vendor/mcuboot/target/
 zephyr-work/
 app/*/build/
 app/*/build-*/
+
+# HIL local board configuration and generated development keys
+# (contains probe serials and key material; never commit)
+config/hil.local.yaml
+keys/hil/
