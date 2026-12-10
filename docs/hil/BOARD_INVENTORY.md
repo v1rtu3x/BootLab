@@ -16,9 +16,9 @@ provisioning runbook and any later programming step.
 | USB ID | `0483:374e` STMicroelectronics STLINK-V3, Bus 002 Device 007 |
 | Probe serial (USB iSerial) | `004B00373335510135383531` |
 | Virtual COM port | `/dev/ttyACM0` (ST-LINK VCP) |
-| Probe firmware | **OPERATOR** — read via STM32CubeProgrammer `-l` or ST-LINK firmware update tool; not yet installed on this host |
+| Probe firmware | ST-LINK V3J17 (observed via `st-info --probe`, Day 03) |
 | Board revision (silkscreen) | **OPERATOR** — record from board (e.g. MB1363 rev) |
-| MCU | STM32H755ZIT6 (dual-core Cortex-M7 + Cortex-M4), 2 MiB Flash / 2 banks — confirm marking on package |
+| MCU | STM32H755ZIT6 — confirmed by probe: chipid `0x450`, dev-type `STM32H74x_H75x`, 2 MiB flash (131072-byte pages), 128 KiB SRAM (observed via `st-info --probe`, Day 03) |
 
 ## Tooling gaps (install before Day 03)
 
