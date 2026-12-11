@@ -10,9 +10,10 @@ produced by `scripts/hil/build_smoke.sh`.
 
 - West (`v1.5.0`), CMake, Ninja, Python 3.13.5.
 - Zephyr SDK `1.0.1` at `ZEPHYR_SDK_INSTALL_DIR` (`arm-zephyr-eabi-gcc 14.3.0`).
-- Zephyr workspace (`ZEPHYR_BASE`) with `modules/bootloader/mcuboot` at
-  `40b6c74e09550bb62efb197c9fb5a407e6299abf` and Zephyr at
-  `ba8ad2f09d8c8673870427815f0a98c88ea2c101`.
+- Zephyr workspace (`ZEPHYR_BASE`) with `bootloader/mcuboot` at
+  `725d63c9d5bc1bb572d802e7a768daf504186daf` (clean upstream `v2.5.0`;
+  note `west.yml` lists the Zephyr fork `40b6c74e…`, so run `west status`
+  before sysbuild) and Zephyr at `ba8ad2f09d8c8673870427815f0a98c88ea2c101`.
 - `imgtool` 2.5.0 from `./vendor/mcuboot/scripts` (already installed in `.venv`).
 
 ```bash
@@ -33,9 +34,9 @@ Two MCUboot revisions are in play on purpose:
 
 - **Simulator lane:** BootLab `vendor/mcuboot` (`229068b6…`), upstream main
   with the applied fault-campaign patch.
-- **Firmware lane:** Zephyr's west manifest `bootloader/mcuboot` (`40b6c74e…`,
-  tag `v2.5.0`, Zephyr RTOS fork). Any behavior difference between the two is
-  part of the experiment record, per ADR-001.
+- **Firmware lane:** the workspace's `bootloader/mcuboot` (`725d63c9…`, clean
+  upstream `v2.5.0`; `west.yml` nominally lists the Zephyr fork `40b6c74e…`).
+  Any behavior difference between lanes is part of the experiment record.
 
 ## Licensing
 

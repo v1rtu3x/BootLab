@@ -9,11 +9,13 @@ zephyr:
   describe: v4.5.0-7629-gba8ad2f09d8
   upstream: https://github.com/zephyrproject-rtos/zephyr
 mcuboot:
-  # Zephyr fork used by west for sysbuild; BootLab's simulator submodule is
-  # tracked separately (229068b6d34688ddc7286c6d2056527b72f03cf4).
-  revision: 40b6c74e09550bb62efb197c9fb5a407e6299abf
+  # Actual checkout in ~/zephyrproject/bootloader/mcuboot (clean, upstream
+  # v2.5.0). Note: zephyr/west.yml lists the Zephyr fork at 40b6c74e…, while
+  # this workspace has upstream tag v2.5.0 checked out. BootLab's simulator
+  # submodule is tracked separately (229068b6d34688ddc7286c6d2056527b72f03cf4).
+  revision: 725d63c9d5bc1bb572d802e7a768daf504186daf
   describe: v2.5.0
-  upstream: https://github.com/zephyrproject-rtos/mcuboot
+  upstream: https://github.com/mcu-tools/mcuboot
 sdk:
   name: zephyr-sdk
   version: "1.0.1"
@@ -24,7 +26,7 @@ host:
   cmake: "3.31.6"
   imgtool: "2.5.0 (installed from vendor/mcuboot/scripts)"
 board:
-  target: nucleo_h755zi_q/cm7
+  target: nucleo_h755zi_q/stm32h755xx/m7
   note: CM4 application added in PR 06; deliberately non-executing in PR 02
 licenses:
   zephyr: Apache-2.0
