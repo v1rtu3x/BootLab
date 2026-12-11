@@ -1,0 +1,33 @@
+# Pinned firmware build inputs for BootLab-HIL (PR 02 Day 04).
+#
+# These SHAs describe the toolchain used to build the HIL CM7/CM4 apps and
+# bootloader. west.yml is not modified here; these pins document the exact
+# inputs required for a reproducible build (verified by
+# scripts/hil/build_smoke.sh).
+zephyr:
+  revision: ba8ad2f09d8c8673870427815f0a98c88ea2c101
+  describe: v4.5.0-7629-gba8ad2f09d8
+  upstream: https://github.com/zephyrproject-rtos/zephyr
+mcuboot:
+  # Zephyr fork used by west for sysbuild; BootLab's simulator submodule is
+  # tracked separately (229068b6d34688ddc7286c6d2056527b72f03cf4).
+  revision: 40b6c74e09550bb62efb197c9fb5a407e6299abf
+  describe: v2.5.0
+  upstream: https://github.com/zephyrproject-rtos/mcuboot
+sdk:
+  name: zephyr-sdk
+  version: "1.0.1"
+  compiler: arm-zephyr-eabi-gcc (Zephyr SDK 1.0.1) 14.3.0
+host:
+  python: "3.13.5"
+  west: "1.5.0"
+  cmake: "3.31.6"
+  imgtool: "2.5.0 (installed from vendor/mcuboot/scripts)"
+board:
+  target: nucleo_h755zi_q/cm7
+  note: CM4 application added in PR 06; deliberately non-executing in PR 02
+licenses:
+  zephyr: Apache-2.0
+  mcuboot: Apache-2.0
+  imgtool: Apache-2.0
+  zephyr_sdk_gnu: "GPLv3 with GCC Runtime Library Exception (toolchain only)"
