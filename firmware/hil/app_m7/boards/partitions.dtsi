@@ -1,0 +1,58 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * H755ZI-Q single-image update layout (PR 02 Day 05).
+ *
+ * Physical flash: 2 MiB at 0x08000000, two 1 MiB banks, 16 x 128 KiB erase
+ * sectors, 32-byte programming words. Offsets below are relative to flash0
+ * base (0x08000000); verified by scripts/hil/validate_layout.py.
+ *
+ * Bank 1 (0x08000000 - 0x080FFFFF):
+ *   boot_partition  0x000000  256 KiB (2 sectors)
+ *   slot0_partition 0x040000  512 KiB (4 sectors; 3 trailer sectors at end)
+ *   reserve-bank1   0x0C0000  256 KiB (2 sectors)
+ * Bank 2 (0x08100000 - 0x081FFFFF):
+ *   slot1_partition 0x100000  512 KiB (4 sectors)
+ *   scratch         0x180000  128 KiB (1 sector)
+ *   reserve-bank2   0x1A0000  384 KiB (3 sectors)
+ *
+ * Cross-bank slot placement avoids erasing the primary slot's bank during
+ * an update. Reversible swap (scratch-based) is the PR 02 baseline.
+ */
+&flash0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			label = "boot";
+			reg = <0x000000 0x40000>;
+		};
+
+		slot0_partition: partition@40000 {
+			label = "image-0";
+			reg = <0x040000 0x80000>;
+		};
+
+		reserve_bank1: partition@c0000 {
+			label = "reserve-bank1";
+			reg = <0x0c0000 0x40000>;
+		};
+
+		slot1_partition: partition@100000 {
+			label = "image-1";
+			reg = <0x100000 0x80000>;
+		};
+
+		scratch_partition: partition@180000 {
+			label = "scratch";
+			reg = <0x180000 0x20000>;
+		};
+
+		reserve_bank2: partition@1a0000 {
+			label = "reserve-bank2";
+			reg = <0x1a0000 0x60000>;
+		};
+	};
+};
