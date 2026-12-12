@@ -13,7 +13,8 @@ produced by `scripts/hil/build_smoke.sh`.
 - Zephyr workspace (`ZEPHYR_BASE`) with `bootloader/mcuboot` at
   `725d63c9d5bc1bb572d802e7a768daf504186daf` (clean upstream `v2.5.0`;
   note `west.yml` lists the Zephyr fork `40b6c74e…`, so run `west status`
-  before sysbuild) and Zephyr at `ba8ad2f09d8c8673870427815f0a98c88ea2c101`.
+  before sysbuild) and Zephyr at `f1dfa6a2a05b8b6f08405ab63a87a75ed78b9d04`
+  (`v4.5.0-7664-gf1dfa6a2a05`).
 - `imgtool` 2.5.0 from `./vendor/mcuboot/scripts` (already installed in `.venv`).
 
 ```bash

@@ -5,8 +5,9 @@
 # inputs required for a reproducible build (verified by
 # scripts/hil/build_smoke.sh).
 zephyr:
-  revision: ba8ad2f09d8c8673870427815f0a98c88ea2c101
-  describe: v4.5.0-7629-gba8ad2f09d8
+  revision: f1dfa6a2a05b8b6f08405ab63a87a75ed78b9d04
+  describe: v4.5.0-7664-gf1dfa6a2a05
+  note: clean checkout of fix-bt-mesh-delayable-block-anchor (Day 04 pin was ba8ad2f09d8c)
   upstream: https://github.com/zephyrproject-rtos/zephyr
 mcuboot:
   # Actual checkout in ~/zephyrproject/bootloader/mcuboot (clean, upstream
