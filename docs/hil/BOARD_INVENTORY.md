@@ -17,7 +17,8 @@ provisioning runbook and any later programming step.
 | Probe serial (USB iSerial) | `004B00373335510135383531` |
 | Virtual COM port | `/dev/ttyACM0` (ST-LINK VCP) |
 | Probe firmware | ST-LINK V3J17 (observed via `st-info --probe`, Day 03) |
-| Board revision (silkscreen) | **OPERATOR** — record from board (e.g. MB1363 rev) |
+| Board revision (silkscreen) | **OPERATOR** — not read on Day 06 (visual check deferred) |
+| Jumper positions | Factory default jumpers (confirmed by operator, Day 06) |
 | MCU | STM32H755ZIT6 — confirmed by probe: chipid `0x450`, dev-type `STM32H74x_H75x`, 2 MiB flash (131072-byte pages), 128 KiB SRAM (observed via `st-info --probe`, Day 03) |
 
 ## Tooling gaps (install before Day 03)
