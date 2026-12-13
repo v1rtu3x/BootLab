@@ -1,0 +1,18 @@
+--- cycle 1 ---
+*** Using Zephyr OS build v4.5.0-7664-gf1dfa6a2a05b ***
+*** Booting MCUboot v2.5.0 ***
+*** Booting Zephyr OS build v4.5.0-7664-gf1dfa6a2a05b ***
+HIL_BANNER name=bootlab-hil-m7 version=0.2.0-dev build=6d8b5777a3a9
+HIL_SELF_TEST status=pass
+--- cycle 2 ---
+*** Using Zephyr OS build v4.5.0-7664-gf1dfa6a2a05b ***
+*** Booting MCUboot v2.5.0 ***
+*** Booting Zephyr OS build v4.5.0-7664-gf1dfa6a2a05b ***
+HIL_BANNER name=bootlab-hil-m7 version=0.2.0-dev build=6d8b5777a3a9
+HIL_SELF_TEST status=pass
+--- cycle 3 ---
+*** Using Zephyr OS build v4.5.0-7664-gf1dfa6a2a05b ***
+*** Booting MCUboot v2.5.0 ***
+*** Booting Zephyr OS build v4.5.0-7664-gf1dfa6a2a05b ***
+HIL_BANNER name=bootlab-hil-m7 version=0.2.0-dev build=6d8b5777a3a9
+HIL_SELF_TEST status=pass

@@ -57,7 +57,10 @@ def sha256(data: bytes) -> str:
 def check_rdp() -> str:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "opt.bin"
-        run(["st-flash", "--area=option", "read", str(out), "32"], timeout=30)
+        run(
+            ["st-flash", "--connect-under-reset", "--area=option", "read", str(out), "32"],
+            timeout=30,
+        )
         rdp = out.read_bytes()[1]
     if rdp != 0xAA:
         raise RuntimeError(f"RDP level is not 0 (got 0x{rdp:02x}); refusing to proceed")
@@ -68,12 +71,18 @@ def flash_image(bin_path: Path, address: int, timeout: int) -> dict:
     data = bin_path.read_bytes()
     with tempfile.TemporaryDirectory() as tmp:
         readback = Path(tmp) / "readback.bin"
-        run(["st-flash", "read", str(readback), hex(address), hex(len(data))], timeout=60)
+        run(
+            [
+                "st-flash", "--connect-under-reset",
+                "read", str(readback), hex(address), hex(len(data)),
+            ],
+            timeout=60,
+        )
         rb = readback.read_bytes()
-    if rb != data:
+    if rb[: len(data)] != data or any(rb[len(data):]):
         raise RuntimeError(
             f"readback mismatch at {hex(address)}: "
-            f"wrote {sha256(data)}, read {sha256(rb)}"
+            f"wrote {sha256(data)}, read prefix {sha256(rb[:len(data)])}"
         )
     return {
         "file": str(bin_path),
@@ -128,17 +137,17 @@ def main() -> int:
 
     if not args.dry_run:
         flash_timeout = timeouts.get("flash_write", 120)
-        run(["st-flash", "erase", hex(SLOT0_ADDR), hex(0x80000)], timeout=flash_timeout)
-        run(["st-flash", "erase", hex(BOOT_ADDR), hex(BOOT_MAX)], timeout=flash_timeout)
-        run(["st-flash", "write", str(boot_bin), hex(BOOT_ADDR)], timeout=flash_timeout)
+        run(["st-flash", "--connect-under-reset", "erase", hex(SLOT0_ADDR), hex(0x80000)], timeout=flash_timeout)
+        run(["st-flash", "--connect-under-reset", "erase", hex(BOOT_ADDR), hex(BOOT_MAX)], timeout=flash_timeout)
+        run(["st-flash", "--connect-under-reset", "write", str(boot_bin), hex(BOOT_ADDR)], timeout=flash_timeout)
         report["writes"].append(flash_image(boot_bin, BOOT_ADDR, flash_timeout))
         print(f"boot written + readback verified ({boot_bin.stat().st_size} B)")
 
-        run(["st-flash", "write", str(app_bin), hex(SLOT0_ADDR)], timeout=flash_timeout)
+        run(["st-flash", "--connect-under-reset", "write", str(app_bin), hex(SLOT0_ADDR)], timeout=flash_timeout)
         report["writes"].append(flash_image(app_bin, SLOT0_ADDR, flash_timeout))
         print(f"signed app written + readback verified ({app_bin.stat().st_size} B)")
 
-        run(["st-flash", "reset"], timeout=30)
+        run(["st-flash", "--connect-under-reset", "reset"], timeout=30)
 
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

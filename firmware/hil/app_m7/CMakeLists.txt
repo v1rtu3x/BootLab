@@ -12,6 +12,19 @@ if(NOT DEFINED HIL_BUILD_VERSION)
 endif()
 
 if(NOT DEFINED HIL_BUILD_ID)
+    find_package(Git QUIET)
+    if(Git_FOUND)
+        execute_process(
+            COMMAND ${GIT_EXECUTABLE} rev-parse --short=12 HEAD
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE HIL_BUILD_ID
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+    endif()
+endif()
+
+if(NOT HIL_BUILD_ID)
     set(HIL_BUILD_ID "unknown")
 endif()
 
