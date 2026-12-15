@@ -86,3 +86,29 @@ Until PR 03 lands, no scenario may reference the `stm32_hil` backend. The
 contract above is binding for H-series definitions created in PR 03+; existing
 P/S/D/F/A/V/K scenarios are unchanged and their verdicts keep their current
 meaning.
+
+## 07 / Day 08 boot observation protocol
+
+The Day 08 `stm32_hil` dispatch is Linux-only and available through explicit
+`run-scenario --enable-hil`; matrix and comparison commands do not touch the
+board. It accepts only `boot` on a pre-provisioned CM7 board with the
+`stm32_h755_cm7_baseline` profile. The adapter issues an NRST reset, not a flash
+write, and waits for the MCUboot banner, app banner, and startup self-test.
+
+After startup, the host sends `HIL_SESSION <32 lowercase hex digits>\n` with a
+new random session ID. The app responds with `HIL_OBSERVATION`, echoing that
+ID and reporting its name, version, build ID, self-test status and Zephyr
+HWINFO reset bitmask. The adapter rejects responses received before the request,
+incomplete or inconsistent frames, and responses from another session. This
+is a freshness check for buffered UART output, not device attestation. The
+bitmask is not a verified reset cause or boot counter; MCUboot and the SoC
+may affect which flags are visible to the application.
+
+The CLI writes `uart.log` and `observation.json` under
+`out/hil-observations/<session-id>/`, including partial UART on capture failure.
+Successful capture means only that the observation was valid, not that an
+expected firmware or security property passed. The strict HIL oracle,
+`record.json` integration, and a physical H01 run are Day 09 work. The Day 06
+firmware still works with the standalone capture script but cannot answer the
+new session request; rebuild and provision the new firmware before using the
+adapter on a real board.
