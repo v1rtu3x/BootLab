@@ -21,6 +21,7 @@ from bootlab.backends.mcuboot_sim import SimulatorResult, parse_cargo_test_resul
 from bootlab.fuzz_image import classify_outcome
 from bootlab.scenario import Scenario
 from bootlab.images import SIMULATOR_ROOT_KEYS
+from bootlab.hil_oracle import HIL_EXIT_CODES
 
 
 @dataclass
@@ -294,20 +295,24 @@ def record_evidence(
     workspace: Path,
     scenario: Scenario,
     oracle_result: OracleResult,
-    stdout: str,
+    stdout: str | bytes,
     stderr: str,
     elapsed: float | None,
     provenance: dict[str, Any],
-    backend_result: SimulatorResult,
+    backend_result: SimulatorResult | None,
     run_id: str | None = None,
+    *,
+    hil_artifacts: dict[str, bytes] | None = None,
 ) -> Path:
     run_id = run_id or new_run_id()
     evidence_dir = workspace / "evidence" / "runs" / run_id / scenario.id
     evidence_dir.mkdir(parents=True, exist_ok=True)
 
-    stdout_path = evidence_dir / "stdout.txt"
+    is_hil = scenario.backend.value == "stm32_hil"
+    stdout_path = evidence_dir / ("uart.log" if is_hil else "stdout.txt")
     stderr_path = evidence_dir / "stderr.txt"
-    stdout_path.write_text(stdout)
+    stdout_bytes = stdout if isinstance(stdout, bytes) else stdout.encode()
+    stdout_path.write_bytes(stdout_bytes)
     stderr_path.write_text(stderr)
 
     scenario_configuration = _public_scenario_configuration(scenario)
@@ -318,6 +323,16 @@ def record_evidence(
     public_key_fingerprint: str | None = None
     input_errors: list[str] = []
     input_dir = evidence_dir / "inputs" / "sha256"
+    for name, payload in (hil_artifacts or {}).items():
+        digest = hashlib.sha256(payload).hexdigest()
+        input_dir.mkdir(parents=True, exist_ok=True)
+        archived = input_dir / f"{digest}.bin"
+        archived.write_bytes(payload)
+        input_hashes[name] = {
+            "path": str(archived.relative_to(workspace)),
+            "sha256": digest,
+            "size": len(payload),
+        }
     for arg in ("image", "primary_image", "candidate_image"):
         path = _resolve_input_path(workspace, scenario, arg)
         if path is None:
@@ -373,12 +388,24 @@ def record_evidence(
     oracle_result.passed = record_passed
     oracle_result.verdict = record_verdict
     oracle_result.details = record_details
-    if backend_result.infrastructure_error:
+    if is_hil:
+        backend_outcome = {
+            "PASS": "observation_matched",
+            "FAIL": "observation_mismatched",
+            "NOT_EXECUTED": "not_executed",
+            "NOT_REACHED": "not_reached",
+        }.get(record_verdict, "infrastructure_error")
+        exit_status = HIL_EXIT_CODES[record_verdict]
+    elif backend_result is None:
+        raise ValueError("host and simulator evidence requires a backend result")
+    elif backend_result.infrastructure_error:
         backend_outcome = (
             "timeout" if backend_result.timed_out else "infrastructure_error"
         )
     elif scenario.backend.value == "imgtool_verify":
-        backend_outcome = classify_outcome(backend_result.returncode, stdout, stderr)[0]
+        backend_outcome = classify_outcome(
+            backend_result.returncode, stdout_bytes.decode(), stderr
+        )[0]
     else:
         parsed_result = parse_cargo_test_result(backend_result)
         backend_outcome = (
@@ -400,15 +427,23 @@ def record_evidence(
         backend=scenario.backend.value,
         effective_command=_effective_command(workspace, scenario),
         backend_args=_public_backend_args(scenario),
-        mcuboot_commit=provenance.get("mcuboot_commit", "unknown"),
+        mcuboot_commit=(
+            provenance.get("hil_firmware", {}).get("mcuboot", "unknown")
+            if is_hil
+            else provenance.get("mcuboot_commit", "unknown")
+        ),
         assertion_result=(
-            "pass" if record_passed else "skip" if record_verdict == "SKIP" else "fail"
+            "pass"
+            if record_passed
+            else "skip"
+            if record_verdict in {"SKIP", "NOT_EXECUTED"}
+            else "fail"
         ),
         verdict=record_verdict,
         passed=record_passed,
         infrastructure_error=bool(input_errors)
         or record_verdict in {"ERROR", "TIMEOUT", "infrastructure_error"},
-        exit_status=backend_result.returncode,
+        exit_status=exit_status if is_hil else backend_result.returncode,
         backend_outcome=backend_outcome,
         timestamp_utc=datetime.now(timezone.utc).isoformat(),
         elapsed_seconds=elapsed,
@@ -420,7 +455,7 @@ def record_evidence(
         scenario_sha256=hashlib.sha256(scenario_bytes).hexdigest(),
         scenario_configuration=scenario_configuration,
         declared_expectations=scenario.expect.model_dump(mode="json"),
-        stdout_sha256=hashlib.sha256(stdout.encode()).hexdigest(),
+        stdout_sha256=hashlib.sha256(stdout_bytes).hexdigest(),
         stderr_sha256=hashlib.sha256(stderr.encode()).hexdigest(),
         input_sha256=input_hashes,
         public_key_fingerprint=public_key_fingerprint,
@@ -433,6 +468,14 @@ def record_evidence(
 
 def _effective_command(workspace: Path, scenario: Scenario) -> list[str]:
     args = scenario.backend_args
+    if scenario.backend.value == "stm32_hil":
+        return [
+            "st-flash",
+            "--serial",
+            "<configured-probe>",
+            "--connect-under-reset",
+            "reset",
+        ]
     if scenario.backend.value == "mcuboot_sim":
         command = ["cargo", "test"]
         features = args.get("cargo_features", "sig-ecdsa")

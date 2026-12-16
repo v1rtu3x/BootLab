@@ -104,11 +104,24 @@ is a freshness check for buffered UART output, not device attestation. The
 bitmask is not a verified reset cause or boot counter; MCUboot and the SoC
 may affect which flags are visible to the application.
 
-The CLI writes `uart.log` and `observation.json` under
-`out/hil-observations/<session-id>/`, including partial UART on capture failure.
-Successful capture means only that the observation was valid, not that an
-expected firmware or security property passed. The strict HIL oracle,
-`record.json` integration, and a physical H01 run are Day 09 work. The Day 06
-firmware still works with the standalone capture script but cannot answer the
-new session request; rebuild and provision the new firmware before using the
-adapter on a real board.
+## 08 / Day 09 H01 verdict and evidence
+
+H01 requires the declared app version, the build ID from the local smoke
+report, the expected app and bootloader identities, a passing self-test, and
+matching bootloader and primary-image readback hashes. H01 compares exactly
+the reference image lengths; it does not assert anything about the rest of the
+flash or about an update. The adapter asks for reset and flash readback, never
+erase or programming. Provisioning is a separate operator step.
+
+The CLI archives `record.json`, byte-exact `uart.log`, diagnostics, the reference
+binaries, the smoke report and the firmware manifest under `evidence/runs/`.
+Reference artifact hashes are checked before the adapter runs; readback hashes
+are measured under the same board lease. The physical MCUboot pin is recorded
+separately from the host simulator pin. Wrong observed identity, a failing
+self-test, or a readback mismatch is `FAIL`. Invalid observations and transport
+errors are `ERROR`. Missing build output or an absent probe before execution is
+`NOT_EXECUTED`. `NOT_REACHED` is reserved for future interruption cases and
+cannot be produced by H01. Only `PASS` exits successfully.
+
+Day 06 firmware cannot answer the session request. Follow the runbook to
+provision a session-capable signed build before claiming a passing physical H01.

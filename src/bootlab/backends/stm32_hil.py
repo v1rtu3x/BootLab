@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import json
 import re
 import select
 import termios
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+import yaml
+
 from bootlab.backends.hil_config import HilBoardConfig, HilConfigError
 from bootlab.backends.hil_discovery import discover_probes
-from bootlab.backends.hil_transport import HilTransportError, board_lease
+from bootlab.backends.hil_transport import (
+    HilBoardUnavailable,
+    HilTransportError,
+    board_lease,
+)
 
 _BOOT = re.compile(rb"\*\*\* Booting MCUboot (\S+) \*\*\*")
 _BANNER = re.compile(rb"HIL_BANNER name=([\w.-]+) version=([\w.+-]+) build=([\w.-]+)")
@@ -47,6 +55,70 @@ class HilCapture:
     raw_uart: bytes
     observation: BootObservation | None = None
     error: str | None = None
+    not_executed: bool = False
+    readback: dict[str, str] = field(default_factory=dict)
+    transport: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class FirmwareBaseline:
+    build_id: str
+    bootloader_version: str
+    images: dict[str, bytes]
+    pins: dict[str, str]
+    build_report: bytes
+    manifest: bytes
+
+    @property
+    def image_hashes(self) -> dict[str, str]:
+        return {
+            name: hashlib.sha256(data).hexdigest() for name, data in self.images.items()
+        }
+
+    @classmethod
+    def load(cls, workspace: Path, expected_version: str) -> FirmwareBaseline:
+        output = workspace / "out/hil-m7"
+        report_bytes = (output / "smoke-report.json").read_bytes()
+        manifest = (workspace / "firmware/hil/manifest.lock.yaml").read_bytes()
+        report = json.loads(report_bytes)
+        pins = yaml.safe_load(manifest)
+        build_id = report["build_id"]
+        if (
+            report["version"] != expected_version
+            or report["signed"] is not True
+            or report["board"] != pins["board"]["target"]
+            or not re.fullmatch(r"[0-9a-f]{12}", build_id)
+        ):
+            raise ValueError("firmware build report does not match H01 expectations")
+        images = {}
+        for name, limit in (
+            ("mcuboot-zephyr.bin", 0x40000),
+            ("app_m7-zephyr.signed.bin", 0x20000),
+        ):
+            with (output / name).open("rb") as source:
+                data = source.read(limit + 1)
+            if (
+                not 0 < len(data) <= limit
+                or hashlib.sha256(data).hexdigest()
+                != report["artifacts"][name]["sha256"]
+            ):
+                raise ValueError(
+                    f"firmware artifact does not match build report: {name}"
+                )
+            images[name] = data
+        return cls(
+            build_id,
+            pins["mcuboot"]["describe"],
+            images,
+            {
+                "zephyr": pins["zephyr"]["revision"],
+                "mcuboot": pins["mcuboot"]["revision"],
+                "sdk": pins["sdk"]["version"],
+                "build_commit": report["bootlab_commit"],
+            },
+            report_bytes,
+            manifest,
+        )
 
 
 def _now() -> str:
@@ -142,25 +214,56 @@ class Stm32HilAdapter:
     def __init__(self, config_path: Path) -> None:
         self.config_path = config_path
 
-    def observe_boot(self, *, enabled: bool = False) -> HilCapture:
+    def observe_boot(
+        self, *, enabled: bool = False, baseline: FirmwareBaseline | None = None
+    ) -> HilCapture:
         session_id = uuid4().hex
         raw = bytearray()
         alias = None
         reset_at = None
+        readback = {}
+        provenance = {}
+        observation = None
         if not enabled:
             return HilCapture(session_id, None, None, b"", error="HIL opt-in required")
         try:
             cfg = HilBoardConfig.from_file(self.config_path)
             alias = cfg.board_alias
             with board_lease(cfg, discover_probes, enabled=enabled) as transport:
+                if baseline is not None:
+                    provenance = transport.provenance()
                 with transport.open_uart() as fd:
                     termios.tcflush(fd, termios.TCIOFLUSH)
                     reset_at = _now()
                     transport.st_flash("reset", timeout=cfg.timeouts.probe_connect)
                     _exchange(fd, session_id, cfg.timeouts.uart_boot_banner, raw)
                     observation = parse_observation(bytes(raw), session_id)
+                if baseline is not None:
+                    for name, partition in (
+                        ("mcuboot-zephyr.bin", cfg.partitions.boot),
+                        ("app_m7-zephyr.signed.bin", cfg.partitions.slot0),
+                    ):
+                        readback[name] = transport.readback_digest(
+                            partition[0], len(baseline.images[name])
+                        )
         except (HilConfigError, HilTransportError, OSError, termios.error) as exc:
-            return HilCapture(session_id, alias, reset_at, bytes(raw), error=str(exc))
+            return HilCapture(
+                session_id,
+                alias,
+                reset_at,
+                bytes(raw),
+                observation,
+                str(exc),
+                isinstance(exc, HilBoardUnavailable) and not reset_at,
+                readback,
+                provenance,
+            )
         return HilCapture(
-            session_id, alias, reset_at, bytes(raw), observation=observation
+            session_id,
+            alias,
+            reset_at,
+            bytes(raw),
+            observation=observation,
+            readback=readback,
+            transport=provenance,
         )

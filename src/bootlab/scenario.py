@@ -164,6 +164,10 @@ class Scenario(BaseModel):
                 raise ValueError(
                     "only booted_version can be declared for stm32_hil boot"
                 )
+            if not self.expect.booted_version or not self.expect.booted_version.strip():
+                raise ValueError(
+                    "stm32_hil requires an explicit expected booted_version"
+                )
             return self
         allowed = {
             Backend.MCUBOOT_SIM: {

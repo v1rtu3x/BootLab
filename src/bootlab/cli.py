@@ -389,22 +389,64 @@ def _capture_hil_boot(workspace: Path, scenario: Scenario, config: Path | None) 
     # Import lazily: serial and lease support is Linux-specific.
     if not sys.platform.startswith("linux"):
         raise click.ClickException("stm32_hil transport requires Linux")
-    from bootlab.backends.stm32_hil import Stm32HilAdapter
+    import yaml
+
+    from bootlab.backends.stm32_hil import FirmwareBaseline, HilCapture, Stm32HilAdapter
+    from bootlab.hil_oracle import HIL_EXIT_CODES, evaluate_hil
+    from uuid import uuid4
 
     cfg_path = workspace / (config or Path("config/hil.local.yaml"))
-    capture = Stm32HilAdapter(cfg_path).observe_boot(enabled=True)
-    directory = workspace / "out" / "hil-observations" / capture.session_id
-    directory.mkdir(parents=True, exist_ok=False)
-    (directory / "uart.log").write_bytes(capture.raw_uart)
-    data = asdict(capture)
-    del data["raw_uart"]
-    data.update(scenario_id=scenario.id, raw_uart_log="uart.log", evaluated=False)
-    report = directory / "observation.json"
-    report.write_text(json.dumps(data, indent=2) + "\n")
-    click.echo(f"HIL capture: {report}")
-    if capture.error is not None:
-        raise click.ClickException(capture.error)
-    click.echo("Observation captured; no scenario verdict evaluated.")
+    expected_version = scenario.expect.booted_version
+    assert expected_version is not None  # Scenario schema requires it for HIL.
+    provenance = gather_provenance(workspace)
+    start = time.perf_counter()
+    baseline = None
+    artifacts = {}
+    try:
+        baseline = FirmwareBaseline.load(workspace, expected_version)
+    except FileNotFoundError:
+        capture = HilCapture(
+            uuid4().hex,
+            None,
+            None,
+            b"",
+            error="HIL build artifacts are missing; run build_smoke.sh",
+            not_executed=True,
+        )
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+        capture = HilCapture(
+            uuid4().hex, None, None, b"", error=f"Invalid HIL build artifacts: {exc}"
+        )
+    else:
+        provenance["hil_firmware"] = baseline.pins
+        artifacts = baseline.images | {
+            "build_report": baseline.build_report,
+            "firmware_manifest": baseline.manifest,
+        }
+        capture = Stm32HilAdapter(cfg_path).observe_boot(
+            enabled=True, baseline=baseline
+        )
+    elapsed = time.perf_counter() - start
+    oracle = evaluate_hil(capture, expected_version, baseline)
+    run_id = begin_run(workspace, "scenario", provenance, {"scenario_id": scenario.id})
+    record = record_evidence(
+        workspace,
+        scenario,
+        oracle,
+        capture.raw_uart,
+        capture.error or "",
+        elapsed,
+        provenance,
+        None,
+        run_id,
+        hil_artifacts=artifacts,
+    )
+    click.echo(f"  verdict: {oracle.verdict}")
+    if capture.error:
+        click.echo(f"  reason: {capture.error}")
+    click.echo(f"  evidence: {record}")
+    if not oracle.passed:
+        raise click.exceptions.Exit(HIL_EXIT_CODES[oracle.verdict])
 
 
 @main.command()

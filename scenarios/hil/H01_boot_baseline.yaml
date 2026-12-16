@@ -1,0 +1,9 @@
+id: H01
+name: Pre-provisioned signed CM7 baseline boots after reset
+category: baseline
+profile: stm32_h755_cm7_baseline
+backend: stm32_hil
+operation: boot
+expect:
+  booted_version: 0.2.0-dev
+notes: Checks fresh UART identity and readback against the local signed build. No provisioning, update, or power-cycle claim.

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 import signal
 import stat
 import subprocess
+import tempfile
 import termios
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -23,6 +25,10 @@ class HilTransportError(RuntimeError):
     """A bench ownership or transport failure, never a device verdict."""
 
 
+class HilBoardUnavailable(HilTransportError):
+    """No connected probe was discovered."""
+
+
 @dataclass(frozen=True)
 class BoardIdentity:
     serial: str
@@ -36,6 +42,10 @@ def _select_board(
         probes = discover()
     except OSError as exc:
         raise HilTransportError("ST-LINK discovery failed") from exc
+    if not probes:
+        raise HilBoardUnavailable(
+            "expected exactly one connected ST-LINK probe; none found"
+        )
     if len(probes) != 1:
         raise HilTransportError("expected exactly one connected ST-LINK probe")
     probe = probes[0]
@@ -138,6 +148,38 @@ class HilTransport:
         if not self._active:
             raise HilTransportError("board lease is no longer active")
         return self._run("imgtool", *args, timeout=self.config.timeouts.probe_connect)
+
+    def provenance(self) -> dict:
+        self._check_board()
+        return {
+            "st_flash_version": self._run(
+                "st-flash", "--version", timeout=self.config.timeouts.probe_connect
+            ).strip(),
+            "timeouts": self.config.timeouts.model_dump(),
+        }
+
+    def readback_digest(self, address: int, size: int) -> str:
+        if not any(
+            address == base and 0 < size <= capacity
+            for base, capacity in (
+                self.config.partitions.boot,
+                self.config.partitions.slot0,
+            )
+        ):
+            raise HilTransportError("readback is outside the HIL baseline regions")
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "readback.bin"
+            self.st_flash(
+                "read",
+                str(path),
+                hex(address),
+                hex(size),
+                timeout=self.config.timeouts.probe_connect,
+            )
+            data = path.read_bytes()
+        if len(data) < size:
+            raise HilTransportError("short firmware readback")
+        return hashlib.sha256(data[:size]).hexdigest()
 
     def _run(self, tool: str, *args: str, timeout: float) -> str:
         try:

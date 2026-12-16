@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import socket
 from contextlib import contextmanager
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,6 +14,7 @@ from pydantic import ValidationError
 from bootlab.backends import hil_discovery, stm32_hil
 from bootlab.backends.hil_transport import HilTransportError
 from bootlab.cli import main
+from bootlab.hil_oracle import evaluate_hil
 from bootlab.scenario import STM32_HIL_PROFILE, Scenario
 
 SESSION = "1234567890abcdef" * 2
@@ -166,22 +168,47 @@ def test_failed_reset_does_not_consume_uart(tmp_path, monkeypatch):
     exchange.assert_not_called()
 
 
-@pytest.mark.parametrize("failure", [False, True])
-def test_cli_dispatch_archives_diagnostics_but_not_a_verdict(
-    tmp_path, monkeypatch, failure
-):
+@pytest.mark.parametrize(
+    "verdict,exit_code", [("PASS", 0), ("FAIL", 1), ("ERROR", 4), ("NOT_EXECUTED", 2)]
+)
+def test_cli_dispatch_archives_hil_verdict(tmp_path, monkeypatch, verdict, exit_code):
     scenario = tmp_path / "scenario.yaml"
     scenario.write_text(yaml.safe_dump(_scenario()))
+    baseline = stm32_hil.FirmwareBaseline(
+        "abcdef123456",
+        "v2.5.0",
+        {"app.bin": b"reference"},
+        {"mcuboot": "physical-pin"},
+        b"build report",
+        b"firmware manifest",
+    )
+    monkeypatch.setattr(stm32_hil.FirmwareBaseline, "load", lambda *_: baseline)
+    monkeypatch.setattr(
+        "bootlab.cli.gather_provenance", lambda _: {"mcuboot_commit": "sim-pin"}
+    )
+    raw = BOOT + RESPONSE
+    if verdict == "PASS":
+        raw = raw.replace(b"0.2.0-dev", b"1.0.0").replace(b"=fail", b"=pass")
     capture = stm32_hil.HilCapture(
         SESSION,
         "bench",
         "2026-12-16T00:00:00+00:00",
-        BOOT + RESPONSE,
-        error="UART failed" if failure else None,
-        observation=None
-        if failure
-        else stm32_hil.parse_observation(BOOT + RESPONSE, SESSION),
+        raw,
+        observation=stm32_hil.parse_observation(raw, SESSION),
+        readback=baseline.image_hashes,
+        transport={"st_flash_version": "mock"},
     )
+    if verdict == "ERROR":
+        capture = replace(capture, observation=None, error="UART failed")
+    elif verdict == "NOT_EXECUTED":
+        capture = replace(
+            capture,
+            observation=None,
+            reset_requested_at=None,
+            error="no probe",
+            not_executed=True,
+            readback={},
+        )
     observe = MagicMock(return_value=capture)
     monkeypatch.setattr(stm32_hil.Stm32HilAdapter, "observe_boot", observe)
     args = ["--workspace", str(tmp_path), "run-scenario", str(scenario)]
@@ -190,13 +217,18 @@ def test_cli_dispatch_archives_diagnostics_but_not_a_verdict(
     assert result.exit_code == 1 and "--enable-hil" in result.output
     observe.assert_not_called()
     result = runner.invoke(main, [*args, "--enable-hil"])
-    assert result.exit_code == int(failure), result.output
-    observe.assert_called_once_with(enabled=True)
-    archived = tmp_path / "out" / "hil-observations" / SESSION
-    assert (archived / "uart.log").read_bytes() == BOOT + RESPONSE
-    report = json.loads((archived / "observation.json").read_text())
-    assert report["evaluated"] is False
-    assert "verdict" not in report and not (tmp_path / "evidence").exists()
+    assert result.exit_code == exit_code, result.output
+    observe.assert_called_once_with(enabled=True, baseline=baseline)
+    (record,) = (tmp_path / "evidence" / "runs").glob("*/H01/record.json")
+    report = json.loads(record.read_text())
+    assert report["verdict"] == verdict
+    assert report["passed"] is (verdict == "PASS")
+    assert report["exit_status"] == exit_code
+    assert report["mcuboot_commit"] == "physical-pin"
+    assert (tmp_path / report["stdout_path"]).read_bytes() == raw
+    assert (
+        tmp_path / report["input_sha256"]["app.bin"]["path"]
+    ).read_bytes() == b"reference"
 
 
 def test_matrix_refuses_hardware_scenario(tmp_path):
@@ -219,3 +251,42 @@ def test_discovery_refuses_ambiguous_uart(tmp_path, monkeypatch):
     assert hil_discovery.discover_probes()[0]["tty"] == "/dev/ttyACM0"
     (tty_dir / "ttyACM1").mkdir()
     assert hil_discovery.discover_probes()[0]["tty"] is None
+
+
+@pytest.mark.parametrize(
+    "field,value,verdict",
+    [
+        ("firmware_version", "wrong-version", "FAIL"),
+        ("firmware_build_id", "wrong-build", "FAIL"),
+        ("self_test", "fail", "FAIL"),
+        ("session_id", "stale-session", "ERROR"),
+    ],
+)
+def test_oracle_rejects_individual_observation_mismatches(field, value, verdict):
+    baseline = stm32_hil.FirmwareBaseline(
+        "abcdef123456", "v2.5.0", {"app.bin": b"reference"}, {}, b"", b""
+    )
+    raw = (BOOT + RESPONSE).replace(b"=fail", b"=pass")
+    observation = stm32_hil.parse_observation(raw, SESSION)
+    capture = stm32_hil.HilCapture(
+        SESSION,
+        "bench",
+        "reset-at",
+        raw,
+        observation=observation,
+        readback=baseline.image_hashes,
+        transport={"st_flash_version": "mock"},
+    )
+    assert evaluate_hil(capture, "0.2.0-dev", baseline).passed
+    invalid = replace(capture, observation=replace(observation, **{field: value}))
+    assert evaluate_hil(invalid, "0.2.0-dev", baseline).verdict == verdict
+    assert (
+        evaluate_hil(
+            replace(capture, readback={"app.bin": "wrong"}), "0.2.0-dev", baseline
+        ).verdict
+        == "FAIL"
+    )
+    assert (
+        evaluate_hil(replace(capture, readback={}), "0.2.0-dev", baseline).verdict
+        == "ERROR"
+    )
