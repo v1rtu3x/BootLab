@@ -88,7 +88,7 @@ class Report:
             [
                 "## Limitations",
                 "",
-                "- This report covers simulator-based evidence only.",
+                "- Evidence is scoped to the backend shown for each case; an H01 result covers a pre-provisioned CM7 boot after reset only.",
                 "- Simulated reset/fault injection is logical; it does not prove hardware glitch resistance.",
                 "- Development signing keys are used; production key custody is out of scope.",
                 "",

@@ -86,6 +86,10 @@ class Operation(str, Enum):
 class Backend(str, Enum):
     MCUBOOT_SIM = "mcuboot_sim"
     IMGTOOL_VERIFY = "imgtool_verify"
+    STM32_HIL = "stm32_hil"
+
+
+STM32_HIL_PROFILE = "stm32_h755_cm7_baseline"
 
 
 class FaultSpec(BaseModel):
@@ -139,6 +143,32 @@ class Scenario(BaseModel):
 
     @model_validator(mode="after")
     def validate_backend_args(self) -> "Scenario":
+        if self.backend == Backend.STM32_HIL:
+            if (
+                self.operation != Operation.BOOT
+                or self.category != Category.BASELINE
+                or self.profile != STM32_HIL_PROFILE
+                or self.backend_args
+                or self.primary is not None
+                or self.secondary is not None
+                or self.upstream is not None
+                or self.fault != FaultSpec(type="none")
+            ):
+                raise ValueError(
+                    "stm32_hil currently supports only boot observation of pre-provisioned "
+                    "firmware with the stm32_h755_cm7_baseline profile"
+                )
+            if self.expect.model_dump(exclude={"booted_version", "notes"}) != (
+                ExpectSpec().model_dump(exclude={"booted_version", "notes"})
+            ):
+                raise ValueError(
+                    "only booted_version can be declared for stm32_hil boot"
+                )
+            if not self.expect.booted_version or not self.expect.booted_version.strip():
+                raise ValueError(
+                    "stm32_hil requires an explicit expected booted_version"
+                )
+            return self
         allowed = {
             Backend.MCUBOOT_SIM: {
                 "cargo_test",

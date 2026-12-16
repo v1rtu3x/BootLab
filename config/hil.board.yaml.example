@@ -27,6 +27,18 @@ timeouts:
   flash_write: 120
   uart_boot_banner: 15
 
+# Optional overrides; tools otherwise resolve from PATH. Values must be absolute.
+# tools:
+#   st_flash: /usr/bin/st-flash
+#   imgtool: /path/to/BootLab/.venv/bin/imgtool
+
+# Absolute addresses and sizes. These must match the pinned CM7 firmware layout.
+partitions:
+  boot: [0x08000000, 0x40000]
+  slot0: [0x08040000, 0x80000]
+  slot1: [0x08100000, 0x80000]
+  scratch: [0x08180000, 0x20000]
+
 # Paths to generated development key material (created by
 # scripts/hil/init-dev-keys.sh; the keys/hil/ directory is git-ignored).
 keys:

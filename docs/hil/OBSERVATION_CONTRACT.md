@@ -86,3 +86,42 @@ Until PR 03 lands, no scenario may reference the `stm32_hil` backend. The
 contract above is binding for H-series definitions created in PR 03+; existing
 P/S/D/F/A/V/K scenarios are unchanged and their verdicts keep their current
 meaning.
+
+## 07 / Day 08 boot observation protocol
+
+The Day 08 `stm32_hil` dispatch is Linux-only and available through explicit
+`run-scenario --enable-hil`; matrix and comparison commands do not touch the
+board. It accepts only `boot` on a pre-provisioned CM7 board with the
+`stm32_h755_cm7_baseline` profile. The adapter issues an NRST reset, not a flash
+write, and waits for the MCUboot banner, app banner, and startup self-test.
+
+After startup, the host sends `HIL_SESSION <32 lowercase hex digits>\n` with a
+new random session ID. The app responds with `HIL_OBSERVATION`, echoing that
+ID and reporting its name, version, build ID, self-test status and Zephyr
+HWINFO reset bitmask. The adapter rejects responses received before the request,
+incomplete or inconsistent frames, and responses from another session. This
+is a freshness check for buffered UART output, not device attestation. The
+bitmask is not a verified reset cause or boot counter; MCUboot and the SoC
+may affect which flags are visible to the application.
+
+## 08 / Day 09 H01 verdict and evidence
+
+H01 requires the declared app version, the build ID from the local smoke
+report, the expected app and bootloader identities, a passing self-test, and
+matching bootloader and primary-image readback hashes. H01 compares exactly
+the reference image lengths; it does not assert anything about the rest of the
+flash or about an update. The adapter asks for reset and flash readback, never
+erase or programming. Provisioning is a separate operator step.
+
+The CLI archives `record.json`, byte-exact `uart.log`, diagnostics, the reference
+binaries, the smoke report and the firmware manifest under `evidence/runs/`.
+Reference artifact hashes are checked before the adapter runs; readback hashes
+are measured under the same board lease. The physical MCUboot pin is recorded
+separately from the host simulator pin. Wrong observed identity, a failing
+self-test, or a readback mismatch is `FAIL`. Invalid observations and transport
+errors are `ERROR`. Missing build output or an absent probe before execution is
+`NOT_EXECUTED`. `NOT_REACHED` is reserved for future interruption cases and
+cannot be produced by H01. Only `PASS` exits successfully.
+
+Day 06 firmware cannot answer the session request. Follow the runbook to
+provision a session-capable signed build before claiming a passing physical H01.

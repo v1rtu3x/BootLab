@@ -1,13 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Minimal HIL CM7 boot application (PR 02 Day 04).
-// Emits a stable banner for the observation contract: version, build ID,
-// and self-test status. Carries no secrets and holds CM4 at reset.
+// HIL CM7 boot application: startup markers and session-bound UART observations.
 
+#include <string.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/hwinfo.h>
+#include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 
 #define HIL_APP_NAME "bootlab-hil-m7"
+#define SESSION_PREFIX "HIL_SESSION "
+#define SESSION_LENGTH 32
+
+K_MSGQ_DEFINE(session_rx, sizeof(unsigned char), 128, 1);
+
+static void session_rx_irq(const struct device *uart, void *user_data)
+{
+    unsigned char byte;
+
+    ARG_UNUSED(user_data);
+    uart_irq_update(uart);
+    if (uart_irq_rx_ready(uart)) {
+        while (uart_fifo_read(uart, &byte, 1) == 1) {
+            (void)k_msgq_put(&session_rx, &byte, K_NO_WAIT);
+        }
+    }
+}
 
 static int run_startup_self_test(void)
 {
@@ -22,10 +41,52 @@ static int run_startup_self_test(void)
 
 int main(void)
 {
+    uint32_t reset_flags = 0;
+    int reset_status = hwinfo_get_reset_cause(&reset_flags);
+    const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
+    char line[sizeof(SESSION_PREFIX) + SESSION_LENGTH];
+    size_t len = 0;
+    bool overflow = false;
+    unsigned char byte;
+
+    if (reset_status == 0) {
+        reset_status = hwinfo_clear_reset_cause();
+    }
     int self_test = run_startup_self_test();
 
+    if (!device_is_ready(uart) ||
+        uart_irq_callback_user_data_set(uart, session_rx_irq, NULL) != 0) {
+        return 0;
+    }
+    uart_irq_rx_enable(uart);
     printk("HIL_BANNER name=%s version=%s build=%s\n",
            HIL_APP_NAME, HIL_APP_VERSION, HIL_BUILD_ID);
     printk("HIL_SELF_TEST status=%s\n", self_test == 0 ? "pass" : "fail");
-    return 0;
+    while (true) {
+        if (k_msgq_get(&session_rx, &byte, K_FOREVER) != 0) {
+            continue;
+        }
+        if (byte != '\n') {
+            if (len < sizeof(line) - 1) {
+                line[len++] = byte;
+            } else {
+                overflow = true;
+            }
+            continue;
+        }
+        line[len] = '\0';
+        const char *session = line + sizeof(SESSION_PREFIX) - 1;
+
+        if (!overflow && len == sizeof(line) - 1 &&
+            strncmp(line, SESSION_PREFIX, sizeof(SESSION_PREFIX) - 1) == 0 &&
+            strspn(session, "0123456789abcdef") == SESSION_LENGTH) {
+            printk("HIL_OBSERVATION session=%s name=%s version=%s build=%s "
+                   "self_test=%s reset_status=%d reset_flags=0x%08x\n",
+                   session, HIL_APP_NAME, HIL_APP_VERSION, HIL_BUILD_ID,
+                   self_test == 0 ? "pass" : "fail", reset_status,
+                   (unsigned int)reset_flags);
+        }
+        len = 0;
+        overflow = false;
+    }
 }

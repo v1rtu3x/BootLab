@@ -35,6 +35,48 @@ quarantined, not reprogrammed.
    A report with zero probes, more than one probe, or
    `"allowlisted": false` blocks all subsequent steps.
 
+### Day 07 / Board ownership
+
+Install BootLab into the bench Python environment before using the standalone
+flash and capture scripts. Both require `--enable-hil`, even for flash
+preflight, because connecting under reset can affect a running board. For example:
+
+```bash
+.venv/bin/python scripts/hil/flash_guarded.py --enable-hil --dry-run
+.venv/bin/python scripts/hil/capture_boot.py --enable-hil --out out/hil-boot.json
+```
+
+The scripts require exactly one authorized ST-LINK and resolve its discovered
+UART against the configured serial ports. They pass the selected probe serial
+to `st-flash` explicitly. `--port` on capture can narrow the UART selection,
+but cannot override the allowlist. Tool paths, timeouts, and the fixed CM7
+partition map are validated from the local configuration (see the template).
+
+Both scripts take the same per-probe Linux lease under the current user's
+`/tmp/bootlab-hil-<uid>` directory. A lock file left on disk is normal; the
+kernel lock, not file existence, determines ownership. **Do not remove lock
+files to clear a busy lease.** This coordinates BootLab processes running as
+the same bench user. Close other serial monitors and do not run third-party
+probe tools or use a second user account while the bench is leased. The lease
+does not authorize erasing or programming: the pre-write checklist still applies.
+
+Standalone captures are diagnostics, not H01 scenario verdicts. Nothing in
+the default `bootlab` matrix accesses a board.
+
+### Day 09 / H01 baseline
+
+After building and separately provisioning the signed CM7 image (see §03–05),
+run H01 explicitly from the repository root with the project environment active:
+
+```bash
+bootlab run-scenario --enable-hil scenarios/hil/H01_boot_baseline.yaml
+```
+
+Keep the same `out/hil-m7` artifacts used for provisioning. A fresh build can
+change signed bytes even when the unsigned payload is reproducible. H01 does
+not flash them; it expects the board to boot the corresponding build and the
+readback to match. The archived record and log paths are printed after the run.
+
 ## 03 / Pre-write checklist (run before every destructive operation)
 
 - [ ] Discovery report fresh (same session): one probe, serial matches

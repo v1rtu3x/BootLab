@@ -223,11 +223,19 @@ def validate_scenarios(
         raise click.ClickException("Scenario inventory must not be empty")
     profile_files = sorted((ws / profiles_dir).glob("*.yaml"))
     profiles = {path.stem: _load_profile(path) for path in profile_files}
-    unknown = sorted({scenario.profile for _, scenario in catalog} - set(profiles))
+    unknown = sorted(
+        {
+            scenario.profile
+            for _, scenario in catalog
+            if scenario.backend != Backend.STM32_HIL
+        }
+        - set(profiles)
+    )
     if unknown:
         raise click.ClickException(f"Unknown profile(s): {', '.join(unknown)}")
     for _, scenario in catalog:
-        _validate_scenario_profile(scenario, profiles[scenario.profile])
+        if scenario.backend != Backend.STM32_HIL:
+            _validate_scenario_profile(scenario, profiles[scenario.profile])
     categories: dict[str, int] = {}
     for _, scenario in catalog:
         categories[scenario.category.value] = (
@@ -330,11 +338,28 @@ def baseline(ctx: click.Context, output: Path) -> None:
 
 @main.command()
 @click.argument("scenario_file", type=click.Path(exists=True, path_type=Path))
+@click.option(
+    "--enable-hil", is_flag=True, help="Permit reset and UART access to the HIL board."
+)
+@click.option(
+    "--hil-config",
+    type=click.Path(path_type=Path),
+    help="Local bench configuration file.",
+)
 @click.pass_context
-def run_scenario(ctx: click.Context, scenario_file: Path) -> None:
+def run_scenario(
+    ctx: click.Context, scenario_file: Path, enable_hil: bool, hil_config: Path | None
+) -> None:
     """Run a single scenario YAML file and record evidence."""
     ws = ctx.obj["workspace"]
     scenario = _load_scenario(scenario_file)
+    if scenario.backend == Backend.STM32_HIL:
+        if not enable_hil:
+            raise click.ClickException("Hardware access requires --enable-hil")
+        _capture_hil_boot(ws, scenario, hil_config)
+        return
+    if enable_hil or hil_config is not None:
+        raise click.ClickException("HIL options require an stm32_hil scenario")
     adapter = McubootSimAdapter(ws)
     provenance = gather_provenance(ws)
     run_id = begin_run(ws, "scenario", provenance, {"scenario_id": scenario.id})
@@ -358,6 +383,70 @@ def run_scenario(ctx: click.Context, scenario_file: Path) -> None:
     click.echo(f"  verdict: {oracle.verdict}")
     click.echo(f"  evidence: {record_path}")
     sys.exit(0 if oracle.passed else 1)
+
+
+def _capture_hil_boot(workspace: Path, scenario: Scenario, config: Path | None) -> None:
+    # Import lazily: serial and lease support is Linux-specific.
+    if not sys.platform.startswith("linux"):
+        raise click.ClickException("stm32_hil transport requires Linux")
+    import yaml
+
+    from bootlab.backends.stm32_hil import FirmwareBaseline, HilCapture, Stm32HilAdapter
+    from bootlab.hil_oracle import HIL_EXIT_CODES, evaluate_hil
+    from uuid import uuid4
+
+    cfg_path = workspace / (config or Path("config/hil.local.yaml"))
+    expected_version = scenario.expect.booted_version
+    assert expected_version is not None  # Scenario schema requires it for HIL.
+    provenance = gather_provenance(workspace)
+    start = time.perf_counter()
+    baseline = None
+    artifacts = {}
+    try:
+        baseline = FirmwareBaseline.load(workspace, expected_version)
+    except FileNotFoundError:
+        capture = HilCapture(
+            uuid4().hex,
+            None,
+            None,
+            b"",
+            error="HIL build artifacts are missing; run build_smoke.sh",
+            not_executed=True,
+        )
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+        capture = HilCapture(
+            uuid4().hex, None, None, b"", error=f"Invalid HIL build artifacts: {exc}"
+        )
+    else:
+        provenance["hil_firmware"] = baseline.pins
+        artifacts = baseline.images | {
+            "build_report": baseline.build_report,
+            "firmware_manifest": baseline.manifest,
+        }
+        capture = Stm32HilAdapter(cfg_path).observe_boot(
+            enabled=True, baseline=baseline
+        )
+    elapsed = time.perf_counter() - start
+    oracle = evaluate_hil(capture, expected_version, baseline)
+    run_id = begin_run(workspace, "scenario", provenance, {"scenario_id": scenario.id})
+    record = record_evidence(
+        workspace,
+        scenario,
+        oracle,
+        capture.raw_uart,
+        capture.error or "",
+        elapsed,
+        provenance,
+        None,
+        run_id,
+        hil_artifacts=artifacts,
+    )
+    click.echo(f"  verdict: {oracle.verdict}")
+    if capture.error:
+        click.echo(f"  reason: {capture.error}")
+    click.echo(f"  evidence: {record}")
+    if not oracle.passed:
+        raise click.exceptions.Exit(HIL_EXIT_CODES[oracle.verdict])
 
 
 @main.command()
@@ -403,6 +492,14 @@ def run_matrix(
         click.echo(f"No scenario files found in {scenarios_dir}")
         sys.exit(1)
     _validate_skip_ids(allow_skip, [scenario for _, scenario in catalog])
+    if any(
+        scenario.backend == Backend.STM32_HIL
+        and (profile is None or scenario.profile == profile)
+        for _, scenario in catalog
+    ):
+        raise click.ClickException(
+            "stm32_hil is supported only by explicit run-scenario"
+        )
     run_id = begin_run(
         ws,
         "matrix",
@@ -549,6 +646,14 @@ def compare_profiles(
     unknown = {profile_a, profile_b} - profiles_found
     if unknown:
         raise click.ClickException(f"Unknown profile(s): {', '.join(sorted(unknown))}")
+    if any(
+        scenario.backend == Backend.STM32_HIL
+        and scenario.profile in {profile_a, profile_b}
+        for _, scenario in catalog
+    ):
+        raise click.ClickException(
+            "stm32_hil is supported only by explicit run-scenario"
+        )
     run_id = begin_run(
         ws,
         "profile-comparison",
