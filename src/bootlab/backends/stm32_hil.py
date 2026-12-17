@@ -76,8 +76,10 @@ class FirmwareBaseline:
         }
 
     @classmethod
-    def load(cls, workspace: Path, expected_version: str) -> FirmwareBaseline:
-        output = workspace / "out/hil-m7"
+    def load(
+        cls, workspace: Path, expected_version: str, *, output: Path | None = None
+    ) -> FirmwareBaseline:
+        output = output or workspace / "out/hil-m7"
         report_bytes = (output / "smoke-report.json").read_bytes()
         manifest = (workspace / "firmware/hil/manifest.lock.yaml").read_bytes()
         report = json.loads(report_bytes)

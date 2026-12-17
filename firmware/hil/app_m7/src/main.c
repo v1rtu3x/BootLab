@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include <zephyr/device.h>
+#include <zephyr/dfu/mcuboot.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
@@ -12,6 +13,7 @@
 #define HIL_APP_NAME "bootlab-hil-m7"
 #define SESSION_PREFIX "HIL_SESSION "
 #define SESSION_LENGTH 32
+#define TRIAL_COMMAND "HIL_TRIAL "
 
 K_MSGQ_DEFINE(session_rx, sizeof(unsigned char), 128, 1);
 
@@ -47,6 +49,8 @@ int main(void)
     char line[sizeof(SESSION_PREFIX) + SESSION_LENGTH];
     size_t len = 0;
     bool overflow = false;
+    bool observed_session = false;
+    char last_session[SESSION_LENGTH + 1];
     unsigned char byte;
 
     if (reset_status == 0) {
@@ -80,11 +84,26 @@ int main(void)
         if (!overflow && len == sizeof(line) - 1 &&
             strncmp(line, SESSION_PREFIX, sizeof(SESSION_PREFIX) - 1) == 0 &&
             strspn(session, "0123456789abcdef") == SESSION_LENGTH) {
+            memcpy(last_session, session, sizeof(last_session));
+            observed_session = true;
             printk("HIL_OBSERVATION session=%s name=%s version=%s build=%s "
                    "self_test=%s reset_status=%d reset_flags=0x%08x\n",
                    session, HIL_APP_NAME, HIL_APP_VERSION, HIL_BUILD_ID,
                    self_test == 0 ? "pass" : "fail", reset_status,
                    (unsigned int)reset_flags);
+        } else if (!overflow && observed_session &&
+                   len == sizeof(TRIAL_COMMAND) - 1 + SESSION_LENGTH &&
+                   strncmp(line, TRIAL_COMMAND, sizeof(TRIAL_COMMAND) - 1) == 0 &&
+                   strcmp(line + sizeof(TRIAL_COMMAND) - 1, last_session) == 0) {
+            int status = -1;
+
+            observed_session = false;
+            if (strcmp(HIL_APP_VERSION, "1.0.0") == 0 && self_test == 0 &&
+                mcuboot_swap_type() == BOOT_SWAP_TYPE_NONE) {
+                status = boot_request_upgrade(BOOT_UPGRADE_TEST);
+            }
+            printk("HIL_TRIAL_ACK session=%s status=%d swap=%d\n",
+                   last_session, status, mcuboot_swap_type());
         }
         len = 0;
         overflow = false;
