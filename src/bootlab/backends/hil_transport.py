@@ -158,13 +158,16 @@ class HilTransport:
             "timeouts": self.config.timeouts.model_dump(),
         }
 
-    def readback_digest(self, address: int, size: int) -> str:
+    def readback_digest(
+        self, address: int, size: int, *, secondary: bool = False
+    ) -> str:
+        regions = (
+            (self.config.partitions.slot1,)
+            if secondary
+            else (self.config.partitions.boot, self.config.partitions.slot0)
+        )
         if not any(
-            address == base and 0 < size <= capacity
-            for base, capacity in (
-                self.config.partitions.boot,
-                self.config.partitions.slot0,
-            )
+            address == base and 0 < size <= capacity for base, capacity in regions
         ):
             raise HilTransportError("readback is outside the HIL baseline regions")
         with tempfile.TemporaryDirectory() as work:

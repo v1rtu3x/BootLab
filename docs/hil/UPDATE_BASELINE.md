@@ -20,16 +20,30 @@ the 32-byte programming granularity separately from the signed byte count.
 `update-image.json` records the resulting version, geometry, and digest. The
 payload string checks are host checks, not substitutes for a runtime observation.
 
-## Remaining Day 10 gate
+## H02 — trusted trial upgrade
 
-The corpus does not stage, program, or request an update. H02 still needs a
-supported staging path that exclusively targets the secondary slot, verifies
-the staged bytes, and asks MCUboot for a trial upgrade. The H01 app currently
-owns the ST-LINK UART receive callback for session observations; any supported
-serial management integration must preserve that observation path or use a
-separate transport. Do not use the golden provisioning script to write the
-candidate into the primary slot and count that as an update.
+After the [runbook's pre-write checklist](RUNBOOK.md) and explicit approval,
+provision **v1 only** as a separate operator step. Run from the repository root
+with the project environment active:
 
-Before marking Day 10 complete, observe v1 on hardware, stage and verify v2,
-request a test upgrade, check the runtime build/version and selected image,
-then verify restoration of the v1 baseline. Until then there is no H02 PASS.
+```bash
+python scripts/hil/flash_guarded.py --enable-hil --baseline h02-v1 --dry-run
+python scripts/hil/flash_guarded.py --enable-hil --baseline h02-v1 --out out/hil-update/provision.json
+python scripts/hil/run_h02.py --enable-hil --approve-secondary-write
+```
+
+The runner holds a single board lease, checks the v1 bootloader and primary
+digests and runtime identity, verifies the candidate signature, and erases and
+stages v2 only in the secondary slot via ST-LINK. After verifying that readback
+and observing v1 again, it requests a test swap through the application's
+session-bound UART command (`boot_request_upgrade(BOOT_UPGRADE_TEST)`). This is
+a local bench interface, not an authenticated update transport. The session
+prevents stale acknowledgements, not access by a party with UART control.
+
+PASS requires an acknowledged trial, observed v2 build and version, matching
+primary readback, then observed v1 and matching original primary readback
+after another reset, without confirming v2. The runner retains `h02.json`, raw
+UART, and reference images under the printed `evidence/runs/.../H02` directory.
+After an error once staging begins, stop and verify recovery per the runbook
+before using the board again. Do not use golden provisioning to write v2 into
+the primary slot and count that as an update.

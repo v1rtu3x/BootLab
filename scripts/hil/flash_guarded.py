@@ -70,7 +70,9 @@ def verify_readback(
     }
 
 
-def provision(transport: HilTransport, *, dry_run: bool) -> dict:
+def provision(
+    transport: HilTransport, *, dry_run: bool, output: Path = OUT_DIR
+) -> dict:
     config = transport.config
     rdp = check_rdp(transport)
     boot_addr, boot_size = config.partitions.boot
@@ -94,7 +96,7 @@ def provision(transport: HilTransport, *, dry_run: bool) -> dict:
                 config.partitions.slot0_image_limit,
             ),
         ):
-            with (OUT_DIR / name).open("rb") as source:
+            with (output / name).open("rb") as source:
                 data = source.read(limit + 1)
             if not 0 < len(data) <= limit:
                 raise HilTransportError(f"empty or oversized build artifact: {name}")
@@ -113,7 +115,7 @@ def provision(transport: HilTransport, *, dry_run: bool) -> dict:
                 "write", str(path), hex(address), timeout=config.timeouts.flash_write
             )
             report["writes"].append(
-                verify_readback(transport, OUT_DIR / path.name, address, data)
+                verify_readback(transport, output / path.name, address, data)
             )
         transport.st_flash("reset", timeout=config.timeouts.probe_connect)
     return report
@@ -131,13 +133,17 @@ def main() -> int:
         "--dry-run", action="store_true", help="preflight without flash writes"
     )
     parser.add_argument("--out", type=Path, help="write flash report JSON here")
+    parser.add_argument("--baseline", choices=("h01", "h02-v1"), default="h01")
     args = parser.parse_args()
     if not args.enable_hil:
         parser.error("hardware access requires --enable-hil")
     try:
         config = HilBoardConfig.from_file(args.config)
         with board_lease(config, discover_probes, enabled=args.enable_hil) as transport:
-            report = provision(transport, dry_run=args.dry_run)
+            output = (
+                OUT_DIR if args.baseline == "h01" else REPO_ROOT / "out/hil-update/v1"
+            )
+            report = provision(transport, dry_run=args.dry_run, output=output)
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(json.dumps(report, indent=2) + "\n")
