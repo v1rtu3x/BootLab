@@ -7,7 +7,7 @@
 #    signing with the git-ignored ECDSA P-256 development key.
 # 4. Verifies the signed image against the public verification key.
 # 5. Retains ELF, MAP, HEX, signed BIN, bootloader BIN, layout/size reports,
-#    and SHA-256 manifests under out/hil-m7; fails if the two builds differ.
+#    and SHA-256 manifests under the selected output directory; compares unsigned payloads.
 #
 # Usage:
 #   ./scripts/hil/build_smoke.sh
@@ -25,6 +25,14 @@ OUT_DIR="$REPO_ROOT/out/hil-m7"
 BOARD="${HIL_BOARD:-nucleo_h755zi_q/stm32h755xx/m7}"
 VERSION="${HIL_BUILD_VERSION:-0.2.0-dev}"
 WEST="${HIL_WEST:-$HOME/zephyrproject/.venv/bin/west}"
+
+case "${1:-}" in
+    "") ;;
+    v1) VERSION="1.0.0"; OUT_DIR="$REPO_ROOT/out/hil-update/v1" ;;
+    v2) VERSION="2.0.0"; OUT_DIR="$REPO_ROOT/out/hil-update/v2" ;;
+    *) echo "Usage: $0 [v1|v2]" >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]] || { echo "Usage: $0 [v1|v2]" >&2; exit 2; }
 
 export ZEPHYR_BASE="${ZEPHYR_BASE:-$HOME/zephyrproject/zephyr}"
 export ZEPHYR_SDK_INSTALL_DIR="${ZEPHYR_SDK_INSTALL_DIR:-$HOME/zephyr-sdk-1.0.1}"
@@ -67,6 +75,11 @@ BUILD_ID="$(git -C "$REPO_ROOT" rev-parse --short=12 HEAD)"
 WORK="$(mktemp -d /tmp/bootlab-hil-m7-smoke.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
+APP_ARGS=("-Dapp_m7_HIL_BUILD_VERSION=$VERSION" "-Dapp_m7_HIL_BUILD_ID=$BUILD_ID")
+if [[ $# -eq 1 ]]; then
+    APP_ARGS+=("-Dapp_m7_CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"$VERSION\"")
+fi
+
 # Note: imgtool's ECDSA P-256 signer (Python cryptography) uses a random
 # nonce, so the signature TLV differs per build. Reproducibility is checked
 # on the unsigned ELF/BIN; each signed image must independently verify.
@@ -77,7 +90,7 @@ for pass in 1 2; do
     echo "== pass $pass: pristine signed sysbuild =="
     "$WEST" build -p -b "$BOARD" --sysbuild -d "$BUILD_DIR" "$APP_DIR" -- \
         -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="\"$SIGNING_KEY\"" \
-        -DHIL_BUILD_VERSION="$VERSION" -DHIL_BUILD_ID="$BUILD_ID" >/dev/null
+        "${APP_ARGS[@]}" >&2
 
     SIGNED_BIN="$BUILD_DIR/app_m7/zephyr/zephyr.signed.bin"
     [[ -s "$SIGNED_BIN" ]] || { echo "Error: missing signed app binary." >&2; exit 1; }
@@ -86,6 +99,9 @@ for pass in 1 2; do
     }
 
     imgtool verify -k "$PUBLIC_KEY" "$SIGNED_BIN" >/dev/null
+    if [[ $# -eq 1 ]]; then
+        python "$SCRIPT_DIR/validate_update_image.py" "$SIGNED_BIN" "$VERSION" "$BUILD_ID" > "$BUILD_DIR/update-image.json"
+    fi
     BIN_HASHES+=("$(sha256sum "$BUILD_DIR/app_m7/zephyr/zephyr.bin" | awk '{print $1}')")
     SIGNED_HASHES+=("$(sha256sum "$SIGNED_BIN" | awk '{print $1}')")
 done
@@ -103,6 +119,9 @@ cp "$WORK/build-1/app_m7/zephyr/zephyr."{elf,map,hex,signed.bin,stat} "$OUT_DIR/
 cp "$WORK/build-1/mcuboot/zephyr/zephyr.bin" "$OUT_DIR/mcuboot-zephyr.bin"
 cp "$WORK/build-1/mcuboot/zephyr/zephyr.elf" "$OUT_DIR/mcuboot-zephyr.elf"
 mv "$OUT_DIR/zephyr.signed.bin" "$OUT_DIR/app_m7-zephyr.signed.bin"
+if [[ $# -eq 1 ]]; then
+    cp "$WORK/build-1/update-image.json" "$OUT_DIR/update-image.json"
+fi
 
 python "$REPO_ROOT/scripts/hil/validate_layout.py" \
     --dtsi "$DTSI" --image "$OUT_DIR/app_m7-zephyr.signed.bin" > "$OUT_DIR/layout-report.json"
