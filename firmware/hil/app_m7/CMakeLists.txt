@@ -7,6 +7,10 @@ project(bootlab_hil_m7)
 
 target_sources(app PRIVATE src/main.c)
 
+# Read image-scoped build metadata from the sysbuild cache, when present.
+zephyr_get(HIL_BUILD_VERSION SYSBUILD LOCAL)
+zephyr_get(HIL_BUILD_ID SYSBUILD LOCAL)
+
 if(NOT DEFINED HIL_BUILD_VERSION)
     set(HIL_BUILD_VERSION "0.2.0-dev")
 endif()
