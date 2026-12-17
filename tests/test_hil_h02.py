@@ -73,3 +73,32 @@ def test_h02_stages_only_secondary_and_checks_restore(rig, tmp_path, failure):
         h02.request_trial.assert_not_called()
     else:
         assert h02.request_trial.call_args.args[1] == "1"
+
+
+def test_debugger_preamble_does_not_mask_prior_application_events(rig):
+    h02, *_ = rig
+    boot = b"*** Booting MCUboot v2.5.0 ***\r\n"
+    session = "a" * 32
+    app = (
+        "HIL_BANNER name=bootlab-hil-m7 version=1.0.0 build=abcdef123456\n"
+        "HIL_SELF_TEST status=pass\n"
+        f"HIL_OBSERVATION session={session} name=bootlab-hil-m7 version=1.0.0 "
+        "build=abcdef123456 self_test=pass reset_status=0 reset_flags=0x00000003\n"
+    ).encode()
+    assert h02.parse_reset_capture(boot + boot + app, session).session_id == session
+    with pytest.raises(HilTransportError, match="duplicate"):
+        h02.parse_reset_capture(boot + app + boot + app, session)
+
+
+def test_already_staged_trial_does_not_erase_or_write(rig, tmp_path):
+    h02, transport, v1, v2 = rig
+    v1_app, v2_app = v1.image_hashes[h02.APP], v2.image_hashes[h02.APP]
+    transport.readback_digest.side_effect = [
+        v1.image_hashes[h02.BOOT],
+        v1_app,
+        v2_app,
+        v2_app,
+        v1_app,
+    ]
+    h02.run_case(transport, v1, v2, tmp_path, {}, stage=False)
+    transport.st_flash.assert_not_called()

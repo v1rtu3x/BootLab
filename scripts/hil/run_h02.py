@@ -39,9 +39,23 @@ def observe(
         if reset:
             transport.st_flash("reset", timeout=transport.config.timeouts.probe_connect)
         _exchange(fd, session, transport.config.timeouts.uart_boot_banner, raw)
-        return parse_observation(bytes(raw), session)
+        return parse_reset_capture(bytes(raw), session)
     finally:
         (folder / f"{label}.uart.log").write_bytes(raw)
+
+
+def parse_reset_capture(raw: bytes, session: str):
+    # ST-LINK can produce a partial bootloader preamble before the explicit
+    # reset. Accept only the last preamble if no prior application emitted an event.
+    lines = raw.splitlines(keepends=True)
+    boot = [
+        i for i, line in enumerate(lines) if line.startswith(b"*** Booting MCUboot ")
+    ]
+    if len(boot) > 1 and not any(
+        line.startswith(b"HIL_") for line in lines[: boot[-1]]
+    ):
+        raw = b"".join(lines[boot[-1] :])
+    return parse_observation(raw, session)
 
 
 def request_trial(fd: int, session: str, timeout: float, log: Path) -> None:
@@ -104,6 +118,8 @@ def run_case(
     v2: FirmwareBaseline,
     folder: Path,
     details: dict,
+    *,
+    stage: bool = True,
 ) -> None:
     cfg = transport.config
     primary, _ = cfg.partitions.slot0
@@ -132,13 +148,14 @@ def run_case(
             observation = observe(transport, fd, folder, "baseline")
             details["baseline"] = asdict(observation)
             require_boot(observation, "1.0.0", v1)
-            details["secondary_write_started"] = True
-            transport.st_flash(
-                "erase", hex(secondary), hex(capacity), timeout=timeouts.flash_erase
-            )
-            transport.st_flash(
-                "write", str(image), hex(secondary), timeout=timeouts.flash_write
-            )
+            if stage:
+                details["secondary_write_started"] = True
+                transport.st_flash(
+                    "erase", hex(secondary), hex(capacity), timeout=timeouts.flash_erase
+                )
+                transport.st_flash(
+                    "write", str(image), hex(secondary), timeout=timeouts.flash_write
+                )
             details["staged_sha256"] = transport.readback_digest(
                 secondary, len(candidate), secondary=True
             )
@@ -178,11 +195,17 @@ def run_case(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--enable-hil", action="store_true")
-    parser.add_argument("--approve-secondary-write", action="store_true")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--approve-secondary-write", action="store_true")
+    mode.add_argument(
+        "--approve-staged-trial",
+        action="store_true",
+        help="verify an already staged image, then request trial without restaging",
+    )
     parser.add_argument("--config", type=Path, default=ROOT / "config/hil.local.yaml")
     args = parser.parse_args()
-    if not args.enable_hil or not args.approve_secondary_write:
-        parser.error("requires --enable-hil and explicit --approve-secondary-write")
+    if not args.enable_hil:
+        parser.error("requires --enable-hil")
     try:
         cfg = HilBoardConfig.from_file(args.config)
         v1, v2 = [
@@ -220,11 +243,13 @@ def main() -> int:
     }
     try:
         with board_lease(cfg, discover_probes, enabled=True) as transport:
-            run_case(transport, v1, v2, folder, details)
+            run_case(
+                transport, v1, v2, folder, details, stage=args.approve_secondary_write
+            )
         details["verdict"] = "PASS"
     except (HilConfigError, HilTransportError, OSError, termios.error) as exc:
         details["error"] = str(exc)
-        if details.get("secondary_write_started"):
+        if details.get("secondary_write_started") or details.get("trial_requested"):
             details["recovery_required"] = (
                 "Verify v1 runtime and readback before reusing the board. Do not retry writes blindly."
             )

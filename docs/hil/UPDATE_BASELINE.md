@@ -47,3 +47,18 @@ UART, and reference images under the printed `evidence/runs/.../H02` directory.
 After an error once staging begins, stop and verify recovery per the runbook
 before using the board again. Do not use golden provisioning to write v2 into
 the primary slot and count that as an update.
+
+## Physical result — December 17, 2026
+
+**H02 PASS.** On the NUCLEO-H755ZI-Q, the first run
+`20261217T125109.253790Z-6624d1df` verified v1 and wrote and verified v2 in the
+secondary slot, but rejected a duplicate bootloader preamble before requesting
+an upgrade. The passing retry `20261217T125208.306191Z-60454036` used the
+already-staged trial mode: it reverified both slots before issuing the trial
+request, without another host erase or program. The board booted v2.0.0
+with a passing self-test and exact v2 primary readback. A subsequent reset
+restored v1.0.0 with a passing self-test and exact original primary readback.
+The board was left on v1; the secondary slot was not claimed erased or clean.
+
+This demonstrates the local trusted trial upgrade and baseline restoration,
+not permanent confirmation, rejection coverage, or power-cut behavior.
